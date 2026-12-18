@@ -4935,7 +4935,7 @@ function showSyncBanner(r){let b=$('#syncBanner');if(!b){b=document.createElemen
   b.textContent='☁️ Mudou no outro aparelho · tocar para carregar';b.hidden=false;b.onclick=()=>{b.hidden=true;startFromSave(r,'☁️ Jogo atualizado da nuvem!');};}
 setInterval(()=>{if(!document.hidden)cloudCheck();},20000);
 /* ---- aviso de versão nova do jogo ---- */
-const APPV='v85';
+const APPV='v86';
 async function checkAppVersion(){try{const t=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');const m=t.match(/const APPV='([^']+)'/);
   if(m&&m[1]!==APPV){let b=$('#verBanner');if(!b){b=document.createElement('button');b.id='verBanner';b.className='glass';document.body.appendChild(b);}
     b.textContent=`✨ Versão nova (${m[1]}) · tocar para atualizar`;b.hidden=false;b.onclick=()=>{try{if(G&&!G.demo)save();}catch(_){}const go=()=>location.replace(location.pathname+'?v='+m[1]+'-'+Date.now());if(cloudCode&&G&&!G.demo)cloudPush(true).finally(go);else go();};}}catch(_){}}
@@ -8177,6 +8177,84 @@ if(G&&!G.demo)hv3Ensure();
    else setTimeout(()=>openLetter(L),300);}
   save();
  };
+}
+
+/* ================= v86: balões de pensamento, atividades juntos e emoções com efeito ================= */
+{
+ const canFW=s=>s.auto||((G.fw85||'leve')!=='off');
+ const freeAt=s=>!s.away&&!s.outside&&!s.visitor&&!s.cur&&!s.queue.length&&!s.socWith&&!s.socPending;
+ const lowNeed=s=>NEEDS.some(N=>s.needs[N.k]<22);
+ /* livre ou fazendo algo por conta própria (sem ordem do jogador), que pode largar */
+ const invitable=s=>!s.away&&!s.outside&&!s.visitor&&!s.socWith&&!s.socPending&&s.queue.every(q=>q.auto)&&(!s.cur||(s.cur.req&&s.cur.req.auto&&s.cur.kind==='obj'&&!(s.cur.act&&(s.cur.act.sleep||s.cur.act.meal))));
+ const freeUp=s=>{if(s.cur)cancelCur(s);s.queue=s.queue.filter(q=>!q.auto);};
+
+ /* ---------- emoções com efeito ---------- */
+ const EMO_WORK={confiante:1.3,focado:1.3,energizado:1.15,feliz:1.1,triste:.7,tenso:.7,desconfortavel:.7};
+ const EMO_PREF={energizado:['correr','pedalar','esteira','musculacao'],inspirado:['pintar','violao','piano','escrever','telescopio'],
+  brincalhao:['videogame','dancar','karaoke','balanco','sinuca'],paquerador:['jacuzzi','estrelas','dancar'],focado:['xadrez','estudar','ler','escrever'],
+  triste:['banheira','lareira','rede','tv','tv_sofa','sentar'],tenso:['yoga','banheira','banho','rede','lareira'],confiante:['arrumar','ensaiar']};
+ const EMO_FX={feliz:'aprende jardinagem mais rápido e rende um pouco mais no trabalho',energizado:'quer se exercitar e rende mais no trabalho',
+  focado:'aprende lógica, escrita, culinária e mecânica mais rápido e rende muito no trabalho',inspirado:'aprende pintura, música e escrita mais rápido e quer criar',
+  paquerador:'o romance rende mais e quer momentos a dois',brincalhao:'quer jogar e dançar, e aprende música mais rápido',confiante:'aprende carisma mais rápido e rende muito no trabalho',
+  triste:'aprende mais devagar, rende menos no trabalho e procura conforto',tenso:'aprende mais devagar, rende menos no trabalho e quer relaxar',
+  desconfortavel:'aprende mais devagar e rende menos no trabalho: precisa cuidar de si',entediado:'procura algo divertido para fazer'};
+ window.EMO_FX=EMO_FX;
+ const _wp=workPerf;workPerf=function(s,dt){return _wp(s,dt*(EMO_WORK[emoOf(s)]||1));};
+ const _sa=scoreAct;scoreAct=function(s,a){let sc=_sa(s,a);if(sc<=0)return sc;const e=emoOf(s);
+  if(EMO_PREF[e]&&EMO_PREF[e].includes(a.id))sc*=1.45;else if(e==='entediado'&&a.rates&&a.rates.diversao>20)sc*=1.3;return sc;};
+ /* aviso quando a emoção de quem está selecionado muda para uma com efeito */
+ setInterval(()=>{try{if(!G||G.demo)return;const s=sel();if(!s)return;const e=emoOf(s);const md=document.getElementById('spMood');
+  if(md){const em=EMO[e]||EMO.tranquilo;md.title=em.n+(EMO_FX[e]?': '+EMO_FX[e]:'');}
+  if(e!==s._emoSeen){const prev=s._emoSeen;s._emoSeen=e;s._emoTold=s._emoTold||{};
+   if(prev&&EMO_FX[e]&&(!s._emoTold[e]||G.min-s._emoTold[e]>360)){s._emoTold[e]=G.min;const em=EMO[e];toast(`${em.i} ${s.name} está ${em.n.toLowerCase()}: ${EMO_FX[e]}.`);}}
+ }catch(_){}},1500);
+
+ /* ---------- atividades juntos ---------- */
+ /* comida pronta: quem está em casa, livre e com um pouco de fome vem comer junto */
+ const _fa=finishAct;finishAct=function(s){
+  const c=s.cur,a=c&&c.act,o=c&&c.o;
+  const r=_fa.apply(this,arguments);
+  try{if(a&&a.meal&&o&&!G.demo&&!s.visitor){const ca=findAct(o,'comer');let n=0;
+   for(const t of household()){if(t===s||!invitable(t)||!canFW(t)||t.needs.fome>85||(t.l||0)!==(s.l||0))continue;
+    freeUp(t);t.queue.push({kind:'obj',objId:o.id,actId:'comer',label:ca.label,icon:ca.icon,auto:true});t.idleT=0;n++;addMoodlet(t,'Refeição em família',5,240,'feliz');}
+   if(n){addMoodlet(s,'Refeição em família',5,240,'feliz');toast(`🍽️ ${s.name} chamou ${n>1?'a família':household().find(t=>t!==s&&t.queue.some(q=>q.objId===o.id&&q.actId==='comer')).name} para comer junto.`);}}}catch(e){reportErr(e);}
+  return r;};
+ /* volta do trabalho ou da aula: quem está em casa vai receber com um abraço */
+ const _rw=returnFromWork;returnFromWork=function(s){
+  const r=_rw.apply(this,arguments);
+  try{if(G.demo)return r;const pid=partnerId(s),p=pid&&simById(pid);
+   const cands=household().filter(t=>t!==s&&!t.away&&!t.outside&&canFW(t)&&invitable(t)&&!lowNeed(t));
+   const t=(p&&cands.includes(p))?p:cands.find(x=>!isKid(x)||rel(x,s)>=25);
+   if(t){const id=rel(t,s)>=25&&SOC.abracar?'abracar':'conversar';freeUp(t);queueSoc(t,s,id,true);
+    addMoodlet(t,'Que bom que você chegou',4,180,'feliz');addMoodlet(s,'Recebido(a) com carinho',5,180,'feliz');}}catch(e){reportErr(e);}
+  return r;};
+ /* TV e videogame: quem está livre senta junto */
+ const _us86=updateSim;updateSim=function(s,dt,mv,dtR){
+  _us86(s,dt,mv,dtR);
+  if(G.demo||s.visitor||!freeAt(s)||!canFW(s)||lowNeed(s)||s.idleT<2||s.needs.diversao>88||(s._joinT||0)>G.min)return;
+  s._joinT=G.min+30;
+  for(const t of household()){const c=t.cur;if(t===s||!c||c.stage!=='act'||!c.act||!c.act.tv||(t.l||0)!==(s.l||0))continue;
+   const a=findAct(c.o,c.act.id);if(!a||actBlock(s,c.o,a))continue;if(!resolveSpot(s,c.o,a))continue;
+   s.queue.push({kind:'obj',objId:c.o.id,actId:a.id,label:a.label,icon:a.icon,auto:true});hudSig='';
+   addMoodlet(s,a.id==='videogame'?'Jogando juntos':'TV a dois',4,180,a.id==='videogame'?'brincalhao':'feliz');addMoodlet(t,a.id==='videogame'?'Jogando juntos':'TV a dois',4,180,a.id==='videogame'?'brincalhao':'feliz');
+   break;}
+ };
+
+ /* ---------- balões de pensamento ---------- */
+ const _deo86=drawExtraOverlay;drawExtraOverlay=function(c){_deo86(c);if(!G||G.demo)return;
+  for(const s of G.sims){if(s.away||s.visitor||(!s.outside&&(s.l||0)>DLV())||s.outside)continue;
+   const cur=s.cur,sc=simScale(s),o=simOffset(s),p=P(s.x+o[0],s.y+o[1],s.z+(s.l||0)*HALL);
+   const top=p[1]-(s.pose==='lie'||s.pose==='bath'?24:s.pose==='sit'?52:84)*sc,isSel=sel()===s;
+   const x=isSel?p[0]+24*sc:p[0],y=isSel?top+16*sc:top;
+   /* emoção mudou: mostra o rostinho da emoção por um instante */
+   const e=emoOf(s);if(s._emoDraw!==e){if(s._emoDraw&&e!=='tranquilo')s._emoPop=TT;s._emoDraw=e;}
+   if(s._emoPop&&TT-s._emoPop<2.4&&EMO[e]){c.save();c.globalAlpha=Math.min(1,(TT-s._emoPop)*4,(2.4-(TT-s._emoPop))*3);drawBubble(c,x,y,EMO[e].i,true);c.restore();continue;}
+   if(lowNeed(s)||!cur)continue;
+   /* indo fazer algo por conta própria: mostra o que quer fazer */
+   if(cur.stage==='walk'&&cur.req&&cur.req.auto&&cur.kind==='obj'&&cur.act&&((TT+s.id*1.7)%4)<1.8){drawBubble(c,x,y,cur.act.icon,true);continue;}
+   /* necessidade ficando baixa (antes do vermelho): aviso discreto */
+   if(cur.stage!=='act'){const lw=NEEDS.filter(N=>s.needs[N.k]<35).sort((a,b)=>s.needs[a.k]-s.needs[b.k])[0];if(lw&&((TT+s.id)%6)<1.4){c.save();c.globalAlpha=.85;drawBubble(c,x,y,lw.i,true);c.restore();}}
+  }};
 }
 </script>
 </body></html>

@@ -4935,7 +4935,7 @@ function showSyncBanner(r){let b=$('#syncBanner');if(!b){b=document.createElemen
   b.textContent='☁️ Mudou no outro aparelho · tocar para carregar';b.hidden=false;b.onclick=()=>{b.hidden=true;startFromSave(r,'☁️ Jogo atualizado da nuvem!');};}
 setInterval(()=>{if(!document.hidden)cloudCheck();},20000);
 /* ---- aviso de versão nova do jogo ---- */
-const APPV='v83';
+const APPV='v84';
 async function checkAppVersion(){try{const t=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');const m=t.match(/const APPV='([^']+)'/);
   if(m&&m[1]!==APPV){let b=$('#verBanner');if(!b){b=document.createElement('button');b.id='verBanner';b.className='glass';document.body.appendChild(b);}
     b.textContent=`✨ Versão nova (${m[1]}) · tocar para atualizar`;b.hidden=false;b.onclick=()=>{try{if(G&&!G.demo)save();}catch(_){}const go=()=>location.replace(location.pathname+'?v='+m[1]+'-'+Date.now());if(cloudCode&&G&&!G.demo)cloudPush(true).finally(go);else go();};}}catch(_){}}
@@ -7958,5 +7958,95 @@ venueInit();NBC.clear();dirtyLayer();
  newDay=function(){_hv3NewDay();hv3Day();};
 }
 if(G&&!G.demo)hv3Ensure();
+
+/* ================= v84: revisão da v83 no iPhone — Central cabe no celular deitado, preço com efeito nos clientes, passeios e eventos equilibrados ================= */
+{
+ /* Central: a faixa de abas encolhia até sumir pela metade e sobrava pouco espaço para o conteúdo no celular deitado. */
+ const st=document.createElement('style');st.textContent=`
+ .hv3-overlay{padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));max-height:100dvh;height:100dvh}
+ #hv3Root{display:flex;max-height:100dvh}
+ #hv3Root>.hv3-top,#hv3Root>.hv3-tabs,#hv3Root>.hv3-bottom{flex:none}
+ #hv3Root>.hv3-content{flex:1 1 auto;min-height:0;max-height:min(72dvh,680px)}
+ @media (max-height:500px){
+  .hv3-overlay{padding:6px max(8px,env(safe-area-inset-right,0px)) max(6px,env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+  .hv3-top{padding:7px 12px;gap:10px;border-radius:16px 16px 0 0}.hv3-top b{font-size:17px}.hv3-top small{display:none}.hv3-top>button{width:32px;height:32px}
+  .hv3-tabs{padding:5px 7px}.hv3-tabs button{padding:6px 10px}
+  #hv3Root>.hv3-content{max-height:none;padding:10px;gap:9px}
+  .hv3-bottom{padding:5px 12px;border-radius:0 0 16px 16px}
+  .hv3-card,.hv3-business{padding:10px}.hv3-stats>div{padding:7px 9px}
+ }`;
+ document.head.appendChild(st);
+
+ /* Negócios: preço mais alto rende mais por venda, mas espanta parte dos clientes (antes 150% só dava lucro). */
+ const hv3Volume=p=>clamp(1-((p||1)-1)*0.9,0.4,1.4);
+ hv3BusinessDaily=function(){
+  const h=hv3Ensure();if(!h||G.demo)return;
+  let total=0,details=[];
+  for(const [k,b] of Object.entries(h.businesses)){
+   const d=HV3_BUSINESSES[k];if(!b.owned||!b.open)continue;
+   const stockFactor=b.stock>0?1:0.18,price=b.price||1;
+   const gross=Math.round(d.base*Math.max(1,b.level)*(1+(b.staff||0)*.17)*price*hv3Volume(price)*stockFactor);
+   const upkeep=Math.round(18*b.level+35*(b.staff||0));
+   const net=gross-upkeep;
+   b.profit=(b.profit||0)+net;b.days=(b.days||0)+1;b.stock=Math.max(0,(b.stock||0)-Math.max(1,Math.ceil(b.level*.7*hv3Volume(price))));
+   total+=net;details.push({name:d.name,net});
+  }
+  if(total){G.money+=total;h.totalBusinessProfit=(h.totalBusinessProfit||0)+total;
+   toast(`🏪 Negócios da família: ${total>=0?'+':''}${fmt(total)} no fechamento do dia.`,total>=0?'good':'bad');}
+  h.day=dayN();return details;
+ };
+ const _hv3Render84=hv3Render;
+ hv3Render=function(){
+  _hv3Render84();
+  const root=document.getElementById('hv3Root');if(!root||root.dataset.tab!=='business')return;
+  const p=root.querySelector('.hv3-content>.hv3-muted');
+  if(p&&!p.dataset.v84){p.dataset.v84=1;p.insertAdjacentText('beforeend',' Preço alto rende mais por venda, mas afasta clientes: perto de 100% costuma ser o melhor.');}
+ };
+
+ /* Bairros: o passeio no Centro dava mais dinheiro do que custava; agora o bônus é só um troco e quem está fora de casa não passeia. */
+ const _hv3District84=hv3DistrictAction;
+ hv3DistrictAction=function(action,id){
+  if(action!=='visit')return _hv3District84(action,id);
+  const h=hv3Ensure(),d=HV3_DISTRICTS.find(x=>x.id===id);if(!d||!h.districts[id])return;
+  const s=sel();
+  if(s&&s.away){toast(`${s.name} está fora de casa agora. Tente quando voltar.`,'bad');return;}
+  if(s&&isKid(s)&&hr()>=21){toast('Já é tarde para as crianças passearem.','bad');return;}
+  if(G.money<d.fee){toast('Dinheiro insuficiente para este passeio.','bad');return;}
+  h.lim=h.lim||{};const lk='v'+(s?s.id:0)+id;
+  if(h.lim[lk]===dayN()){toast(`${s?s.name:'A família'} já passeou por ${d.name} hoje.`);return;}
+  h.lim[lk]=dayN();G.money-=d.fee;
+  if(s){s.needs.diversao=clamp(s.needs.diversao+18,0,100);s.needs.social=clamp(s.needs.social+10,0,100);if(d.skill)gainSkill(s,d.skill,.18);addMoodlet(s,`Passeio: ${d.name}`,8,360,'feliz');}
+  h.visits[id]=(h.visits[id]||0)+1;h.totalVisits=(h.totalVisits||0)+1;
+  const bonus=Math.random()<.35?Math.round(d.fee*(.3+Math.random()*.5)):0;G.money+=bonus;
+  h.stories.unshift({day:dayN(),title:`Passeio em ${d.name}`,text:bonus?`A visita rendeu novas experiências e um achado de ${fmt(bonus)}.`:'A visita rendeu novas experiências e boas lembranças.'});
+  h.stories=h.stories.slice(0,30);
+  toast(`Passeio concluído em ${d.name}!${bonus?' Achado: '+fmt(bonus)+'.':''}`,'good');save();hv3Render();
+ };
+
+ /* Eventos: o aviso apontava para um "Histórias" que fica dentro da Central; escolha que custa dinheiro pede saldo. */
+ hv3GenerateEvent=function(){
+  const h=hv3Ensure();if(!h||G.demo||h.event||Math.random()>.72)return;
+  const tpl=pick(HV3_EVENTS);
+  h.event={id:tpl.id,title:tpl.title,icon:tpl.icon,text:tpl.text,choices:tpl.choices.map(x=>Object.assign({},x)),day:dayN()};
+  toast(`${tpl.icon} Novo acontecimento: ${tpl.title}. Veja na Central Heartville (menu ☰).`,'love');
+ };
+ const _hv3Event84=hv3ApplyEvent;
+ hv3ApplyEvent=function(index){
+  const ev=hv3Ensure().event,c=ev&&ev.choices[index];
+  if(c&&c.money<0&&G.money<-c.money){toast(`Faltam ${fmt(-c.money-G.money)} para essa escolha.`,'bad');return;}
+  return _hv3Event84(index);
+ };
+
+ /* Carreiras: escolher pela Central agora segue as mesmas regras do jogo (diploma começa no nível 1, conta como desejo e atualiza a tela). */
+ hv3SetJob=function(s,id){
+  if(!s||isKid(s)||!CAREERS[id])return;
+  const C=CAREERS[id];
+  if(C.deg&&!(s.degrees||[]).includes(C.deg)){toast(`É necessário concluir o curso de ${COURSES[C.deg].n} para seguir esta carreira.`,'bad');return;}
+  if(s.job&&s.job.id===id){toast(`${s.name} já segue carreira em ${C.n}.`);return;}
+  const grad=(s.degrees||[]).some(d=>COURSES[d]&&COURSES[d].career===id),lv=grad?1:0;
+  s.job={id,level:lv,perf:0};toast(`${s.name} agora é ${C.lv[lv]}!`,'good');
+  if(typeof checkWish==='function')checkWish(s,'job');hudSig='';save();hv3Render();
+ };
+}
 </script>
 </body></html>

@@ -4935,7 +4935,7 @@ function showSyncBanner(r){let b=$('#syncBanner');if(!b){b=document.createElemen
   b.textContent='☁️ Mudou no outro aparelho · tocar para carregar';b.hidden=false;b.onclick=()=>{b.hidden=true;startFromSave(r,'☁️ Jogo atualizado da nuvem!');};}
 setInterval(()=>{if(!document.hidden)cloudCheck();},20000);
 /* ---- aviso de versão nova do jogo ---- */
-const APPV='v84';
+const APPV='v85';
 async function checkAppVersion(){try{const t=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');const m=t.match(/const APPV='([^']+)'/);
   if(m&&m[1]!==APPV){let b=$('#verBanner');if(!b){b=document.createElement('button');b.id='verBanner';b.className='glass';document.body.appendChild(b);}
     b.textContent=`✨ Versão nova (${m[1]}) · tocar para atualizar`;b.hidden=false;b.onclick=()=>{try{if(G&&!G.demo)save();}catch(_){}const go=()=>location.replace(location.pathname+'?v='+m[1]+'-'+Date.now());if(cloudCode&&G&&!G.demo)cloudPush(true).finally(go);else go();};}}catch(_){}}
@@ -8046,6 +8046,136 @@ if(G&&!G.demo)hv3Ensure();
   const grad=(s.degrees||[]).some(d=>COURSES[d]&&COURSES[d].career===id),lv=grad?1:0;
   s.job={id,level:lv,perf:0};toast(`${s.name} agora é ${C.lv[lv]}!`,'good');
   if(typeof checkWish==='function')checkWish(s,'job');hudSig='';save();hv3Render();
+ };
+}
+
+/* ================= v85: livre-arbítrio no Manual, necessidade crítica interrompe a ação e central de avisos ================= */
+{
+ const FW_NAMES={off:'desligado',leve:'leve',total:'total'};
+ const fwMode=()=>(G&&G.fw85)||'leve';
+ const busyKinds=['self','exit','enter','leave','commute'];
+ const isBusyOut=s=>!s.cur?false:(busyKinds.includes(s.cur.kind)||s.cur.kind.startsWith('out_'));
+ /* melhor ação da casa para subir uma necessidade, sem gastar dinheiro */
+ function bestFor(s,k){
+  const b=bfs(s.tx,s.ty,s.l);let best=null,bs=-1e9;
+  for(const o of G.objects){const d=DEF[o.type];if(!d||!d.actions)continue;
+   for(const a of d.actions){
+    if(a.hidden||a.noAuto||a.price||a.onDone==='mail'||!a.rates||!(a.rates[k]>0))continue;
+    if(a.sleep&&a.id!=='dormir'&&k!=='energia')continue;
+    if(actBlock(s,o,a))continue;
+    if(a.id==='dormir'&&k==='energia'&&s.needs.energia>=35&&!(hourF()>=21||hourF()<6))continue;
+    const c=resolveSpot(s,o,a,b);if(!c)continue;
+    const sc=Math.min(100-s.needs[k],a.rates[k]*(a.dur||60)/60)-c.path.length*.8+rand(0,3);
+    if(sc>bs){bs=sc;best={o,a};}
+   }}
+  return best;
+ }
+ function pushFront(s,o,a){s.queue.unshift({kind:'obj',objId:o.id,actId:a.id,label:a.label,icon:a.icon,auto:true,seed:a.seed});hudSig='';}
+ const CRIT={bexiga:{v:14,msg:'correu para o banheiro'},fome:{v:10,msg:'parou para comer'},energia:{v:7,msg:'foi deitar, não aguentava mais'}};
+ const serves=(c,k)=>!!(c&&c.act&&c.act.rates&&c.act.rates[k]>0);
+
+ const _us85=updateSim;
+ updateSim=function(s,dt,mv,dtR){
+  _us85(s,dt,mv,dtR);
+  if(G.demo||s.visitor||s.outside||s.away||!G.sims.includes(s))return;
+  const mode=fwMode();
+  if(!s.auto&&mode==='off')return;
+  /* 1) necessidade crítica: larga o que está fazendo (vale no Manual e no Automático) */
+  if((s.critCool||0)<G.min&&!isBusyOut(s)){
+   for(const k of ['bexiga','fome','energia']){
+    if(s.needs[k]>CRIT[k].v)continue;
+    const c=s.cur;
+    if(serves(c,k))break;
+    const q0=s.queue[0];if(q0&&q0.kind==='obj'){const o=objById(q0.objId),a=o&&findAct(o,q0.actId);if(a&&a.rates&&a.rates[k]>0)break;}
+    if(c&&c.act&&c.act.sleep&&k!=='bexiga')break;
+    if(c&&c.act&&c.act.id==='casar')break;
+    const f=bestFor(s,k);s.critCool=G.min+20;
+    if(!f)break;
+    if(c)forceStop(s);
+    pushFront(s,f.o,f.a);
+    if(c)toast(`${s.name} ${CRIT[k].msg}.`);
+    break;
+   }
+  }
+  /* 2) livre-arbítrio no Manual: parado sem ordens, cuida de si sozinho */
+  if(s.auto||s.cur||s.queue.length||s.socWith||s.socPending)return;
+  const me=G.sims.indexOf(s)===G.sel;
+  if(mode==='total'){if(s.idleT>(me?12:4))autonomy(s);return;}
+  if(s.idleT<(me?10:5))return;
+  const low=NEEDS.map(N=>N.k).filter(k=>k in s.needs).sort((a,b)=>s.needs[a]-s.needs[b])[0];
+  if(!low)return;
+  if(s.needs[low]>=40){if(s.idleT>(me?90:45)){autonomy(s);s.idleT=0;}return;}
+  if(low==='social'||low==='diversao'){autonomy(s);return;}
+  const f=bestFor(s,low);if(f)s.queue.push({kind:'obj',objId:f.o.id,actId:f.a.id,label:f.a.label,icon:f.a.icon,auto:true,seed:f.a.seed});else autonomy(s);
+  s.idleT=0;hudSig='';
+ };
+
+ /* opção no menu */
+ const mb=document.getElementById('mnAging');
+ if(mb&&!document.getElementById('mnFW')){
+  mb.insertAdjacentHTML('beforebegin','<button class="btn" id="mnFW">Livre-arbítrio no Manual <span id="mnFWV"></span></button>');
+  const upd=()=>{const v=document.getElementById('mnFWV');if(v)v.textContent=FW_NAMES[fwMode()];};
+  document.getElementById('mnFW').onclick=()=>{if(!G)return;const m=fwMode();G.fw85=m==='off'?'leve':m==='leve'?'total':'off';upd();save();
+   toast({off:'Livre-arbítrio desligado: no Manual, só fazem o que você mandar.',leve:'Livre-arbítrio leve: no Manual, cuidam da fome, do banheiro e do sono quando precisam.',total:'Livre-arbítrio total: no Manual, vivem sozinhos quando estão sem ordens.'}[G.fw85],'important');};
+  const _om=openMenu;openMenu=function(){const r=_om.apply(this,arguments);upd();return r;};
+ }
+ {const _s=serialize;serialize=function(){const d=JSON.parse(_s());d.fw85=G&&G.fw85||'leve';return JSON.stringify(d);};
+  const _f=fromSave;fromSave=function(d){const g=_f(d);g.fw85=d.fw85||'leve';return g;};}
+
+ /* ---------- central de avisos ---------- */
+ const AV=window.HV_AVISOS=[];let unread=0;
+ const st=document.createElement('style');st.textContent=`
+ #avBell{position:relative;pointer-events:auto;height:34px;min-width:34px;padding:0 8px;border-radius:12px;font-size:16px;display:grid;place-items:center}
+ #avBell b{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#e0526b;color:#fff;font:800 10px/17px var(--body);text-align:center}
+ #avBell b[hidden]{display:none}
+ #avPanel{position:fixed;z-index:60;top:calc(96px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));width:min(330px,calc(100vw - 24px));max-height:min(60vh,420px);display:flex;flex-direction:column;background:rgba(255,255,255,.97);border-radius:16px;box-shadow:0 14px 34px rgba(22,34,70,.25);overflow:hidden;font-family:var(--body)}
+ #avPanel[hidden]{display:none}
+ #avPanel header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;font:800 15px var(--display);color:#22304a;border-bottom:1px solid #edf0f4}
+ #avPanel header button{font-size:12px;font-weight:800;color:#159c93;background:none}
+ #avList{overflow:auto;padding:4px 0}
+ #avList div{padding:8px 12px;border-bottom:1px solid #f1f3f7;font-size:12.5px;line-height:1.35;color:#3b475f}
+ #avList div small{display:block;color:#8a94a8;font-size:10.5px;font-weight:700}
+ #avList div.bad{border-left:3px solid #e0526b}#avList div.love{border-left:3px solid #e8739a}#avList div.good{border-left:3px solid #2fa77a}
+ #avList div.act{cursor:pointer;background:#f3fbfa}#avList div.act::after{content:' · toque para abrir';color:#159c93;font-weight:800}
+ #avList p{padding:14px;color:#8a94a8;font-size:12px;text-align:center}
+ @media (max-height:500px){#avPanel{top:calc(56px + env(safe-area-inset-top,0px));max-height:calc(100dvh - 70px)}}`;
+ document.head.appendChild(st);
+ const row=document.getElementById('rowR');
+ if(row){row.insertAdjacentHTML('beforeend','<button id="avBell" class="glass" title="Avisos" aria-label="Avisos">🔔<b hidden>0</b></button>');}
+ document.body.insertAdjacentHTML('beforeend','<div id="avPanel" hidden><header><span>🔔 Avisos</span><button id="avClear">Limpar</button></header><div id="avList"></div></div>');
+ const bell=document.getElementById('avBell'),panel=document.getElementById('avPanel'),list=document.getElementById('avList');
+ const clk=()=>{try{const h=Math.floor(hourF()),m=Math.floor((hourF()-h)*60);return `Dia ${dayN()} · ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;}catch(e){return '';}};
+ const badge=()=>{if(!bell)return;const b=bell.querySelector('b');b.textContent=unread>9?'9+':unread;b.hidden=!unread;};
+ const renderAV=()=>{list.innerHTML=AV.length?'':'<p>Nenhum aviso por enquanto.</p>';
+  AV.slice(0,40).forEach(n=>{const d=document.createElement('div');d.className=(n.k||'')+(n.fn?' act':'');d.innerHTML=`<small>${hv3Esc(n.at)}</small>`;d.appendChild(document.createTextNode(n.t));if(n.fn)d.onclick=()=>{panel.hidden=true;n.fn();};list.appendChild(d);});};
+ if(bell)bell.onclick=e=>{e.stopPropagation();panel.hidden=!panel.hidden;if(!panel.hidden){unread=0;badge();renderAV();}};
+ document.getElementById('avClear').onclick=e=>{e.stopPropagation();AV.length=0;renderAV();};
+ document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==bell&&!(bell&&bell.contains(e.target)))panel.hidden=true;});
+ window.notify=function(t,k,fn){AV.unshift({t,k,fn,at:clk()});AV.length=Math.min(AV.length,60);if(panel.hidden){unread++;badge();}else renderAV();};
+
+ /* avisos: importantes (ruins, de amor ou pedidos pelo jogador) aparecem na hora; os de rotina aparecem um de cada vez e o excesso vai só para o sininho */
+ const showT=(msg,kind)=>{const el=document.createElement('div');el.className='toast'+(kind&&kind!=='important'?' '+kind:'');el.textContent=msg;const box=$('#toasts');box.appendChild(el);while(box.children.length>3)box.firstChild.remove();setTimeout(()=>el.remove(),3800);};
+ let lastRoutine=0;
+ toast=function(msg,kind){
+  if(!G||G.demo){showT(msg,kind);return;}
+  const important=kind==='bad'||kind==='love'||kind==='important';
+  notify(msg,kind==='important'?'':kind);
+  if(important){showT(msg,kind);if(panel.hidden){unread=Math.max(0,unread-1);badge();}return;}
+  const tut=document.getElementById('tut');const tutOn=tut&&!tut.hidden;
+  const box=$('#toasts');const now=performance.now();
+  if(tutOn||(box&&box.children.length>=2)||now-lastRoutine<1200)return;
+  lastRoutine=now;showT(msg,kind);if(panel.hidden){unread=Math.max(0,unread-1);badge();}
+ };
+
+ /* cartas pegas sozinhas (automático/livre-arbítrio) não abrem no meio do jogo: ficam no sininho */
+ readMail=function(s){
+  if(!G.mail.pending){toast('A caixa de correio está vazia hoje.');return;}
+  const L=GIFT.cartas[G.mail.idx];G.mail.pending=false;G.mail.read.push(G.mail.idx);G.mail.idx++;
+  addMoodlet(s,'Recebeu uma carta',12,360);s.prop=null;
+  const autoPick=s.cur&&s.cur.req&&s.cur.req.auto;
+  if(L){if(autoPick){notify(`💌 ${s.name} pegou uma carta: “${L.titulo||'Carta'}”`,'love',()=>openLetter(L));toast(`💌 ${s.name} pegou uma carta. Está no sininho 🔔 para ler quando quiser.`,'good');}
+   else setTimeout(()=>openLetter(L),300);}
+  save();
  };
 }
 </script>
